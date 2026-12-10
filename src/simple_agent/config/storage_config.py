@@ -1,6 +1,6 @@
+from functools import lru_cache
 from pathlib import Path
 
-from charset_normalizer.md import lru_cache
 from pydantic import field_validator
 from pydantic_settings import SettingsConfigDict
 

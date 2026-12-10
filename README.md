@@ -13,24 +13,36 @@ uv run python -m simple_agent    # запуск агента
 uv run pytest                    # тесты
 ```
 
+## Диалог и память
+
+Граф выполняет цикл `agent → tools → agent`, если модель запросила инструмент; иначе завершает ответ. Доступны калькулятор и текущие дата/время.
+
+CLI сохраняет историю в SQLite. Параметры `--user` и `--thread` выбирают диалог; повторный запуск с теми же значениями продолжает его:
+
+```bash
+uv run python -m simple_agent --user student --thread lesson
+```
+
+По умолчанию используются пользователь `local_user` и диалог `cli`. Для выхода введите `exit`, `quit` или `выход`. Лимит шагов графа за один ответ — 10.
+
 ## Структура
 
 ```
 src/simple_agent/
 ├── __main__.py           # точка входа
 ├── bootstrap/
-│   └── graph_deps.py     # build_deps(): создаёт реальные клиенты из настроек
+│   └── graph_deps.py     # build_graph_deps(): создаёт реальные клиенты из настроек
 ├── config/               # Settings (pydantic-settings), по файлу на секцию
 ├── graph/
 │   ├── deps.py           # GraphDeps: что нужно узлам
 │   ├── state.py          # состояние графа
-│   ├── graph.py          # сборка и compile(), build_graph() -> StateGraph
+│   ├── graph.py          # build_graph() возвращает скомпилированный граф
 │   ├── nodes/            # узлы: async (state, runtime) -> dict
 │   ├── conditions/       # функции ветвления для add_conditional_edges
 │   ├── prompts/          # тексты промптов, шаблоны промптов
 │   ├── tools/            # встроенные инструменты
-│   └── schemas/          # Pydantic-схемы для structured output
-└── infrastructure/       # фабрики клиентов LLM и эмбеддингов
+│   └── schemas/          # Pydantic-схемы аргументов инструментов
+└── infrastructure/       # клиент LLM и SQLite-checkpointer
 tests/                    # conftest.py с фейковыми зависимостями
 notebooks/                # эксперименты (в .gitignore)
 ```
@@ -38,30 +50,30 @@ notebooks/                # эксперименты (в .gitignore)
 ## Как устроены зависимости
 
 ```
-.env → Settings → build_deps() → GraphDeps → graph.ainvoke(..., context=deps) → runtime.context в узлах
+.env → Settings → build_graph_deps() → GraphDeps → graph.ainvoke(..., context=deps) → runtime.context в узлах
 ```
 
 Шаблон держится на трёх правилах:
 
 - Узлы не импортируют `infrastructure` и не читают настройки. Всё, что им нужно, они получают из `runtime.context`.
-- Реальные клиенты создаются только в `bootstrap/graph_deps.py`.
-- Граф компилируется без зависимостей, они передаются при каждом вызове. В тестах вместо реальных клиентов передаются фейковые.
+- Клиент LLM для графа создаётся в `bootstrap/graph_deps.py`.
+- Клиент LLM передаётся при каждом вызове. Checkpointer передаётся при компиляции графа. В тестах вместо реальной модели используется фейковая.
 
 ## Конфигурация
 
-Настройки читаются из переменных окружения и файла `.env`. Вложенные секции разделяются через префикс:
-Префиксы задаются при создании config в `src/simple_agent/config/`
+Настройки читаются из переменных окружения и файла `.env`. Префиксы `LLM_` и `STORAGE_` задаются в `src/simple_agent/config/`.
 
 ```dotenv
-LLM_MODEL=...
+LLM_MODEL=anthropic/claude-haiku-4.5
 LLM_API_KEY=...
-LLM_BASE_URL=...        # опционально
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_TEMPERATURE=0.1
+LLM_TIMEOUT_SECONDS=300
 
-# Эмбеддинги опциональны: если секция не задана, embedder в GraphDeps будет None
-EMBEDDING_MODEL=...
+STORAGE_SQLITE_PATH=data/checkpoints.db
 ```
 
-Полный список переменных лежит в `.env.example`.
+Выше перечислены поддерживаемые настройки проекта; кроме API-ключа, показаны значения по умолчанию. Для ключа и модели также поддерживаются имена `OPENROUTER_API_KEY` и `OPENROUTER_MODEL`. Относительный путь SQLite разрешается от корня проекта.
 
 ## Как добавить узел
 
@@ -105,7 +117,7 @@ EMBEDDING_MODEL=...
    builder.add_edge("summarize", END)
    ```
 
-5. **Тест.** Добавьте проверку в `tests/`, используя фикстуру `fake_deps`.
+5. **Тест.** Добавьте проверку в `tests/`, используя фикстуру `make_deps`.
 
 ## Как добавить зависимость
 
@@ -114,34 +126,21 @@ EMBEDDING_MODEL=...
 1. Фабрика клиента в `infrastructure/`.
 2. Секция настроек в `config/` и переменные в `.env.example`.
 3. Поле в `GraphDeps` (`graph/deps.py`).
-4. Создание клиента в `build_deps()` (`bootstrap/graph_deps.py`).
+4. Создание клиента в `build_graph_deps()` (`bootstrap/graph_deps.py`).
 5. Фейковая реализация в `tests/conftest.py`.
 
 ## Тесты
 
-Тесты не ходят в сеть: вместо настоящей модели в граф передаётся `GenericFakeChatModel`, которая возвращает заранее заданные ответы.
+Тесты не ходят в сеть. Фикстура `make_deps` из `tests/conftest.py` создаёт зависимости с фейковой моделью, которая возвращает заданные ответы. Это наследник `GenericFakeChatModel` с реализацией `bind_tools`.
 
 ```python
-# tests/conftest.py
-import pytest
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-
-from simple_agent.graph.deps import GraphDeps
-
-
-@pytest.fixture
-def fake_deps() -> GraphDeps:
-    return GraphDeps(llm=GenericFakeChatModel(messages=iter(["Привет!"])))
-```
-
-```python
-# tests/test_graph_smoke.py
 from simple_agent.graph.graph import build_graph
 
 
-async def test_graph_answers(fake_deps):
+async def test_graph_answers(make_deps):
     graph = build_graph()
-    result = await graph.ainvoke({"messages": [("user", "hello")]}, context=fake_deps)
+    deps = make_deps("Привет!")
+    result = await graph.ainvoke({"messages": [("user", "hello")]}, context=deps)
     assert result["messages"][-1].content == "Привет!"
 ```
 
@@ -154,21 +153,12 @@ uv run pytest
 Ноутбуки в `notebooks/` работают в окружении проекта, поэтому в качестве ядра выберите `.venv`. Пакет установлен в editable-режиме, а чтобы изменения в `src/` подхватывались без перезапуска ядра, включите autoreload:
 
 ```python
-%load_ext
-autoreload
-%autoreload
-2
+%load_ext autoreload
+%autoreload 2
 
 from simple_agent.bootstrap.graph_deps import build_graph_deps
-from simple_agent.graph.graph import graph
+from simple_agent.graph.graph import build_graph
 
+graph = build_graph()  # без сохранения истории между вызовами
 result = await graph.ainvoke({"messages": [("user", "Привет")]}, context=build_graph_deps())
-```
-
-## Разработка
-
-```bash
-uv run ruff check .      # линтер
-uv run ruff format .     # форматирование
-uv run mypy src          # проверка типов
 ```

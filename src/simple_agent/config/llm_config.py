@@ -1,4 +1,4 @@
-from charset_normalizer.md import lru_cache
+from functools import lru_cache
 
 from pydantic import AliasChoices, SecretStr, field_validator, Field
 from pydantic_settings import SettingsConfigDict
@@ -23,16 +23,8 @@ class BaseLLMConfig(ConfigBase):
         validation_alias=AliasChoices("LLM_MODEL", "OPENROUTER_MODEL"),
     )
     base_url: str = "https://openrouter.ai/api/v1"
-    max_retries: int = 2
     temperature: float = 0.1
     timeout_seconds: float = 300.0
-
-    retry_max_attempts: int = 5
-    retry_min_wait_seconds: float = 1.0
-    retry_max_wait_seconds: float = 60.0
-    retry_jitter_seconds: float = 1.0
-
-    batch_delay_seconds: float = 1.0
 
     @field_validator("base_url", "model", "api_key", mode="before")
     @classmethod
