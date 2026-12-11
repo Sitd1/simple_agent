@@ -2,7 +2,7 @@ import sys
 
 sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-
+from dotenv import load_dotenv
 
 import argparse
 import asyncio
@@ -14,7 +14,7 @@ from simple_agent.bootstrap.graph_deps import build_graph_deps
 from simple_agent.bootstrap.helpers import make_run_config
 from simple_agent.graph.graph import build_graph
 from simple_agent.infrastructure.checkpointer import manage_sqlite_checkpointer
-from simple_agent.infrastructure.tracing import langfuse_handler, langfuse
+from simple_agent.infrastructure.tracing import build_tracing
 
 EXIT_COMMANDS = {"exit", "quit", "выход"}
 
@@ -30,12 +30,15 @@ def parse_args() -> argparse.Namespace:
 
 
 async def chat(user_id: str, thread_id: str) -> None:
+    load_dotenv()
+    client, handler = build_tracing()
+
     deps = build_graph_deps()
     config = make_run_config(
         user_id=user_id,
         thread_id=thread_id,
         recursion_limit=RECURSION_LIMIT,
-        callbacks=[langfuse_handler]
+        callbacks=[handler]
     )
 
     async with manage_sqlite_checkpointer() as checkpointer:
@@ -60,7 +63,7 @@ async def chat(user_id: str, thread_id: str) -> None:
                     config=config,
                     context=deps
                 )
-                langfuse.flush()
+                client.flush()
             except GraphRecursionError as e:
                 print(e)
                 print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
