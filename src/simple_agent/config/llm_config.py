@@ -6,7 +6,6 @@ from pydantic_settings import SettingsConfigDict
 from simple_agent.config.base import ConfigBase, strip_wrapping_quotes
 
 
-
 # LLM Agent (OpenRouter, OpenAI-совместимый API — см. scripts/indicator_manifest_search_llm_tag.py)
 class BaseLLMConfig(ConfigBase):
     model_config = SettingsConfigDict(env_prefix="LLM_")
@@ -33,7 +32,7 @@ class BaseLLMConfig(ConfigBase):
 
 
 
-@lru_cache
+@lru_cache()
 def build_llm_config() -> BaseLLMConfig:
     return BaseLLMConfig()
 
