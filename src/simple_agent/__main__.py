@@ -14,7 +14,7 @@ from simple_agent.bootstrap.graph_deps import build_graph_deps
 from simple_agent.bootstrap.helpers import make_run_config
 from simple_agent.graph.graph import build_graph
 from simple_agent.infrastructure.checkpointer import manage_sqlite_checkpointer
-from simple_agent.infrastructure.tracing import build_tracing
+from simple_agent.bootstrap.tracing import build_tracing
 
 EXIT_COMMANDS = {"exit", "quit", "выход"}
 
