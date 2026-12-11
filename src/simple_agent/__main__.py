@@ -33,44 +33,48 @@ async def chat(user_id: str, thread_id: str) -> None:
     load_dotenv()
     client, handler = build_tracing()
 
-    deps = build_graph_deps()
-    config = make_run_config(
-        user_id=user_id,
-        thread_id=thread_id,
-        recursion_limit=RECURSION_LIMIT,
-        callbacks=[handler]
-    )
+    try:
+        deps = build_graph_deps()
+        config = make_run_config(
+            user_id=user_id,
+            thread_id=thread_id,
+            recursion_limit=RECURSION_LIMIT,
+            callbacks=[handler]
+        )
 
-    async with manage_sqlite_checkpointer() as checkpointer:
-        graph = build_graph(checkpointer=checkpointer)
-        print(f"Агент готов [user={user_id}, thread={thread_id}]. Для выхода введите exit.")
+        async with manage_sqlite_checkpointer() as checkpointer:
+            graph = build_graph(checkpointer=checkpointer)
+            print(f"Агент готов [user={user_id}, thread={thread_id}]. Для выхода введите exit.")
 
-        while True:
-            try:
-                user_input = input("\nвы> ")
-                user_input = user_input.strip()
-            except (EOFError, KeyboardInterrupt) as e:
-                print(e)
-                break
-            if not user_input:
-                continue
-            if user_input.lower() in EXIT_COMMANDS:
-                break
+            while True:
+                try:
+                    user_input = input("\nвы> ")
+                    user_input = user_input.strip()
+                except (EOFError, KeyboardInterrupt) as e:
+                    print(e)
+                    break
+                if not user_input:
+                    continue
+                if user_input.lower() in EXIT_COMMANDS:
+                    break
 
-            try:
-                result = await graph.ainvoke(
-                    {"messages": [HumanMessage(user_input)]},
-                    config=config,
-                    context=deps
-                )
-                client.flush()
-            except GraphRecursionError as e:
-                print(e)
-                print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
-                continue
+                try:
+                    result = await graph.ainvoke(
+                        {"messages": [HumanMessage(user_input)]},
+                        config=config,
+                        context=deps
+                    )
 
-            messages = result["messages"]
-            print(f"агент> {messages[-1].content}")
+                except GraphRecursionError as e:
+                    print(e)
+                    print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
+                    continue
+
+                messages = result["messages"]
+                print(f"агент> {messages[-1].content}")
+
+    finally:
+        await asyncio.to_thread(client.shutdown)
 
 
 def main() -> None:
