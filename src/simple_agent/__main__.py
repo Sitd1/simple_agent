@@ -38,7 +38,6 @@ async def agent_loop_cli(
     graph: CompiledStateGraph,
     config: RunnableConfig,
     deps: GraphDeps
-
 ) -> None:
     """Цикл диалога с агентом в CLI."""
     while True:
