@@ -14,6 +14,7 @@ from simple_agent.bootstrap.graph_deps import build_graph_deps
 from simple_agent.bootstrap.helpers import make_run_config
 from simple_agent.graph.graph import build_graph
 from simple_agent.infrastructure.checkpointer import manage_sqlite_checkpointer
+from simple_agent.infrastructure.tracing import langfuse_handler, langfuse
 
 EXIT_COMMANDS = {"exit", "quit", "выход"}
 
@@ -33,7 +34,8 @@ async def chat(user_id: str, thread_id: str) -> None:
     config = make_run_config(
         user_id=user_id,
         thread_id=thread_id,
-        recursion_limit=RECURSION_LIMIT
+        recursion_limit=RECURSION_LIMIT,
+        callbacks=[langfuse_handler]
     )
 
     async with manage_sqlite_checkpointer() as checkpointer:
@@ -58,6 +60,7 @@ async def chat(user_id: str, thread_id: str) -> None:
                     config=config,
                     context=deps
                 )
+                langfuse.flush()
             except GraphRecursionError as e:
                 print(e)
                 print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
