@@ -1,5 +1,9 @@
 import sys
 
+from langchain_core.runnables import RunnableConfig
+
+from simple_agent.graph.deps import GraphDeps
+
 sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from dotenv import load_dotenv
@@ -29,6 +33,44 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+async def agent_loop_cli(
+    user_id: str,
+    thread_id: str,
+    config: RunnableConfig,
+    deps: GraphDeps
+):
+    async with manage_sqlite_checkpointer() as checkpointer:
+        graph = build_graph(checkpointer=checkpointer)
+        print(f"Агент готов [user={user_id}, thread={thread_id}]. Для выхода введите exit.")
+
+        while True:
+            try:
+                user_input = input("\nвы> ")
+                user_input = user_input.strip()
+            except (EOFError, KeyboardInterrupt) as e:
+                print(e)
+                break
+            if not user_input:
+                continue
+            if user_input.lower() in EXIT_COMMANDS:
+                break
+
+            try:
+                result = await graph.ainvoke(
+                    {"messages": [HumanMessage(user_input)]},
+                    config=config,
+                    context=deps
+                )
+
+            except GraphRecursionError as e:
+                print(e)
+                print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
+                continue
+
+            messages = result["messages"]
+            print(f"агент> {messages[-1].content}")
+
+
 async def chat(user_id: str, thread_id: str) -> None:
     load_dotenv()
     client, handler = build_tracing()
@@ -42,36 +84,12 @@ async def chat(user_id: str, thread_id: str) -> None:
             callbacks=[handler]
         )
 
-        async with manage_sqlite_checkpointer() as checkpointer:
-            graph = build_graph(checkpointer=checkpointer)
-            print(f"Агент готов [user={user_id}, thread={thread_id}]. Для выхода введите exit.")
-
-            while True:
-                try:
-                    user_input = input("\nвы> ")
-                    user_input = user_input.strip()
-                except (EOFError, KeyboardInterrupt) as e:
-                    print(e)
-                    break
-                if not user_input:
-                    continue
-                if user_input.lower() in EXIT_COMMANDS:
-                    break
-
-                try:
-                    result = await graph.ainvoke(
-                        {"messages": [HumanMessage(user_input)]},
-                        config=config,
-                        context=deps
-                    )
-
-                except GraphRecursionError as e:
-                    print(e)
-                    print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
-                    continue
-
-                messages = result["messages"]
-                print(f"агент> {messages[-1].content}")
+        await agent_loop_cli(
+            user_id=user_id,
+            thread_id=thread_id,
+            config=config,
+            deps=deps
+        )
 
     finally:
         await asyncio.to_thread(client.shutdown)
