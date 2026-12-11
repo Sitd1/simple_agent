@@ -13,6 +13,8 @@ uv run python -m simple_agent    # запуск агента
 uv run pytest                    # тесты
 ```
 
+Команды выполняются из корня проекта. Для трассировки поднимите Langfuse и заполните `LANGFUSE_*` в `.env` по [инструкции](docs/langfuse.md). Для работы без отправки трасс задайте `LANGFUSE_TRACING_ENABLED=false`.
+
 ## Диалог и память
 
 Граф выполняет цикл `agent → tools → agent`, если модель запросила инструмент; иначе завершает ответ. Доступны калькулятор и текущие дата/время.
@@ -29,9 +31,11 @@ uv run python -m simple_agent --user student --thread lesson
 
 ```
 src/simple_agent/
-├── __main__.py           # точка входа
+├── __main__.py           # chat(): сборка и ресурсы; agent_loop_cli(): диалог
 ├── bootstrap/
-│   └── graph_deps.py     # build_graph_deps(): создаёт реальные клиенты из настроек
+│   ├── graph_deps.py     # build_graph_deps(): создаёт реальные клиенты из настроек
+│   ├── helpers.py        # make_run_config(): память, лимит шагов и callbacks
+│   └── tracing.py        # build_tracing(): клиент Langfuse и callback
 ├── config/               # Settings (pydantic-settings), по файлу на секцию
 ├── graph/
 │   ├── deps.py           # GraphDeps: что нужно узлам
@@ -44,6 +48,7 @@ src/simple_agent/
 │   └── schemas/          # Pydantic-схемы аргументов инструментов
 └── infrastructure/       # клиент LLM и SQLite-checkpointer
 tests/                    # conftest.py с фейковыми зависимостями
+docs/                     # локальный запуск и подключение Langfuse
 notebooks/                # эксперименты (в .gitignore)
 ```
 
@@ -59,6 +64,16 @@ notebooks/                # эксперименты (в .gitignore)
 - Клиент LLM для графа создаётся в `bootstrap/graph_deps.py`.
 - Клиент LLM передаётся при каждом вызове. Checkpointer передаётся при компиляции графа. В тестах вместо реальной модели используется фейковая.
 
+`chat()` загружает `.env`, создаёт зависимости и конфигурацию запуска, открывает SQLite-checkpointer и компилирует граф. Готовые граф, конфигурация и зависимости передаются в `agent_loop_cli()`, который читает ввод и выводит ответы. После завершения диалога checkpointer закрывается, а клиент Langfuse завершается в `finally` через `asyncio.to_thread(client.shutdown)`.
+
+## Трассировка
+
+`bootstrap/tracing.py` создаёт клиент Langfuse и `CallbackHandler` явно при запуске CLI. Обработчик передаётся в `graph.ainvoke()` через `RunnableConfig.callbacks`; граф, узлы и `GraphDeps` не зависят от Langfuse. SDK отправляет трассы в фоне, без `flush()` после каждого ответа.
+
+Это часть observability проекта: трассы помогают разбирать выполнение графа, вызовы модели и инструментов. Отдельный сбор метрик и диагностических логов приложения пока не настроен. `--user` и `--thread` используются для памяти SQLite; отдельной привязки к полям пользователя и сессии Langfuse в коде нет.
+
+Локальный сервер, ключи, проверка подключения и устранение проблем описаны в [docs/langfuse.md](docs/langfuse.md).
+
 ## Конфигурация
 
 Настройки читаются из переменных окружения и файла `.env`. Префиксы `LLM_` и `STORAGE_` задаются в `src/simple_agent/config/`.
@@ -73,7 +88,7 @@ LLM_TIMEOUT_SECONDS=300
 STORAGE_SQLITE_PATH=data/checkpoints.db
 ```
 
-Выше перечислены поддерживаемые настройки проекта; кроме API-ключа, показаны значения по умолчанию. Для ключа и модели также поддерживаются имена `OPENROUTER_API_KEY` и `OPENROUTER_MODEL`. Относительный путь SQLite разрешается от корня проекта.
+Выше перечислены настройки LLM и хранилища; кроме API-ключа, показаны значения по умолчанию. Для ключа и модели также поддерживаются имена `OPENROUTER_API_KEY` и `OPENROUTER_MODEL`. Относительный путь SQLite разрешается от корня проекта. Настройки `LANGFUSE_*` читает SDK из окружения после `load_dotenv()` в CLI; они не входят в Pydantic Settings проекта.
 
 ## Как добавить узел
 
@@ -128,6 +143,8 @@ STORAGE_SQLITE_PATH=data/checkpoints.db
 3. Поле в `GraphDeps` (`graph/deps.py`).
 4. Создание клиента в `build_graph_deps()` (`bootstrap/graph_deps.py`).
 5. Фейковая реализация в `tests/conftest.py`.
+
+Эти шаги относятся к зависимостям, которые используют узлы. Трассировка подключается отдельно через callbacks и не требует поля в `GraphDeps`.
 
 ## Тесты
 
