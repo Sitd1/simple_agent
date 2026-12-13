@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 import argparse
 import asyncio
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 
 from simple_agent.bootstrap.graph_deps import build_graph_deps
@@ -30,7 +30,7 @@ RECURSION_LIMIT = 10
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Simple Agent CLI")
     parser.add_argument("--user", default="local_user", help="ID пользователя")
-    parser.add_argument("--thread", default="cli", help="ID диалога (треда)")
+    parser.add_argument("--thread", default="cli2", help="ID диалога (треда)")
     return parser.parse_args()
 
 
@@ -53,19 +53,41 @@ async def agent_loop_cli(
             break
 
         try:
-            result = await graph.ainvoke(
+            answer_started = False
+            async for part in graph.astream(
                 {"messages": [HumanMessage(user_input)]},
                 config=config,
-                context=deps
-            )
+                context=deps,
+                stream_mode=["updates", "messages"],
+                version="v2"
+            ):
+                if part["type"] == "updates":
+                    for update in part["data"].values():
+                        for message in update.get("messages", []):
+                            if isinstance(message, AIMessage):
+                                for call in message.tool_calls:
+                                    print(
+                                        f"\nинструмент> {call['name']}"
+                                        f" | {call['args']}"
+                                    )
+                            elif isinstance(message, ToolMessage):
+                                print(f"\nрезультат> {message.content}")
+
+
+                elif part["type"] == "messages":
+                    msg, metadata = part["data"]
+                    if metadata.get("langgraph_node") == "agent" and msg.content:
+                        if not answer_started:
+                            print("агент> ", end="", flush=True)
+                            answer_started = True
+                        print(msg.content, end="", flush=True)
 
         except GraphRecursionError as e:
+            print()
             print(e)
             print("агент> Не уложился в лимит шагов, попробуйте переформулировать вопрос.")
             continue
 
-        messages = result["messages"]
-        print(f"агент> {messages[-1].content}")
 
 
 async def chat(user_id: str, thread_id: str) -> None:
