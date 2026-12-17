@@ -3,7 +3,7 @@ import sys
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
-from simple_agent.graph.deps import GraphDeps
+
 
 sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -15,6 +15,7 @@ import asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 
+from simple_agent.graph.deps import GraphDeps
 from simple_agent.bootstrap.graph_deps import build_graph_deps
 from simple_agent.bootstrap.helpers import make_run_config
 from simple_agent.graph.graph import build_graph
@@ -30,7 +31,7 @@ RECURSION_LIMIT = 10
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Simple Agent CLI")
     parser.add_argument("--user", default="local_user", help="ID пользователя")
-    parser.add_argument("--thread", default="cli2", help="ID диалога (треда)")
+    parser.add_argument("--thread", default="cli20261217", help="ID диалога (треда)")
     return parser.parse_args()
 
 
@@ -41,6 +42,7 @@ async def agent_loop_cli(
 ) -> None:
     """Цикл диалога с агентом в CLI."""
     while True:
+        # обработка ввода
         try:
             user_input = input("\nвы> ")
             user_input = user_input.strip()
@@ -51,7 +53,7 @@ async def agent_loop_cli(
             continue
         if user_input.lower() in EXIT_COMMANDS:
             break
-
+        # запрос в llm и получение ответа
         try:
             answer_started = False
             async for part in graph.astream(
@@ -72,7 +74,6 @@ async def agent_loop_cli(
                                     )
                             elif isinstance(message, ToolMessage):
                                 print(f"\nрезультат> {message.content}")
-
 
                 elif part["type"] == "messages":
                     msg, metadata = part["data"]
