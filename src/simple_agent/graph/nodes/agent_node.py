@@ -10,6 +10,11 @@ from simple_agent.graph.tools import TOOLS
 
 async def agent_node(state: State, runtime: Runtime[GraphDeps]) -> State:
     llm = runtime.context.llm.bind_tools(TOOLS)
-    messages = [SystemMessage(content=AGENT_SYS_PROMPT), *state["messages"]] # нужно здесь управлять контекстом
+    context_manager = runtime.context.context_manager
+
+    history = context_manager.prepare_messages(state["messages"])
+    messages = [SystemMessage(content=AGENT_SYS_PROMPT), *history]
+
     response = await llm.ainvoke(messages)
-    return {'messages': [response]}
+
+    return {"messages": [response]}
