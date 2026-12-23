@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_core.messages.utils import trim_messages
 
 from simple_agent.config.context_config import ContextConfig
@@ -28,28 +28,38 @@ class ContextWindowManager:
     def prepare_messages(
         self,
         messages: list[BaseMessage],
+        system_message: SystemMessage
     ) -> list[BaseMessage]:
         """Формирует список сообщений для передачи в LLM с учётом лимитов токенов."""
+        system_tokens = self.token_counter([system_message])
         previous_context, current_context = split_history(messages)
-        previous_context, current_context = self._trim_context(previous_context, current_context)
-        return previous_context + current_context
+        previous_context, current_context = self._trim_context(
+            previous_context,
+            current_context,
+            reserved_tokens=system_tokens
+        )
+        return [system_message, *previous_context, *current_context]
 
     def _trim_context(
             self,
             previous_context: list[BaseMessage],
-            current_context: list[BaseMessage]
+            current_context: list[BaseMessage],
+            reserved_tokens: int = 0
     ) -> tuple[list[BaseMessage], list[BaseMessage]]:
+        soft_limit = self.soft_limit - reserved_tokens
+        hard_limit = self.hard_limit - reserved_tokens
+
         previous_context_token_count = self.token_counter(previous_context)
         current_context_token_count = self.token_counter(current_context)
         total_token_count = previous_context_token_count + current_context_token_count
 
-        if total_token_count <= self.soft_limit:
+        if total_token_count <= soft_limit:
             return previous_context, current_context
 
-        elif current_context_token_count <= self.hard_limit:
+        elif current_context_token_count <= hard_limit:
             # если текущий контекст очень большой, то жервтуем историей
             # делаем так, потом уже будем подставлять более сложные механизмы
-            previous_context_token_limit = self.soft_limit - current_context_token_count
+            previous_context_token_limit = soft_limit - current_context_token_count
             if previous_context_token_limit <= 0:
                 return [], current_context
 
@@ -67,9 +77,12 @@ class ContextWindowManager:
         else:
             # нужно как-то сделать так, чтобы current_context помещалось в окно контекста.
             raise ContextWindowExceededError(
-                f"Current context exceeds hard limit: "
-                f"{current_context_token_count} > {self.hard_limit}"
+                f"Context exceeds hard limit: "
+                f"{current_context_token_count + reserved_tokens} > {self.hard_limit} "
+                f"(current={current_context_token_count}, reserved={reserved_tokens})"
             )
+
+
 
 # Пример
 # if __name__ == "__main__":

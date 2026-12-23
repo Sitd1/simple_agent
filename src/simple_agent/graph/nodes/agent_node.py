@@ -12,8 +12,10 @@ async def agent_node(state: State, runtime: Runtime[GraphDeps]) -> State:
     llm = runtime.context.llm.bind_tools(TOOLS)
     context_manager = runtime.context.context_manager
 
-    history = context_manager.prepare_messages(state["messages"])
-    messages = [SystemMessage(content=AGENT_SYS_PROMPT), *history]
+    messages = context_manager.prepare_messages(
+        state["messages"],
+        system_message=SystemMessage(content=AGENT_SYS_PROMPT)
+    )
 
     response = await llm.ainvoke(messages)
 

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, SystemMessage
 
 
 class ContextManager(Protocol):
@@ -10,6 +10,7 @@ class ContextManager(Protocol):
     def prepare_messages(
         self,
         messages: list[BaseMessage],
+        system_message: SystemMessage,
     ) -> list[BaseMessage]:
         ...
 
