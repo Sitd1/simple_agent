@@ -1,44 +1,44 @@
-from typing import Any
 from collections.abc import Callable
 
 from langchain_core.messages import BaseMessage
-from langchain_core.messages.utils import count_tokens_approximately, trim_messages
+from langchain_core.messages.utils import trim_messages
 
 from simple_agent.config.context_config import ContextConfig
 from simple_agent.context.exceptions import ContextWindowExceededError
 from simple_agent.context.split_history import split_history
 
 
-
 class ContextWindowManager:
+    """Управляет размером контекстного окна агента.
+
+    При превышении soft_limit сокращает предыдущую историю,
+    сохраняя текущий контекст целиком. Если текущий контекст
+    превышает hard_limit, вызывает ContextWindowExceededError.
+    """
     def __init__(
             self,
             config: ContextConfig,
             token_counter: Callable[[list[BaseMessage]], int],
-            soft_limit: int = None,
-            hard_limit: int = None,
     ):
         self.config = config
+        self.soft_limit = config.soft_limit
+        self.hard_limit = config.hard_limit
         self.token_counter = token_counter
-        self.soft_limit = soft_limit if soft_limit is not None else config.soft_limit
-        self.hard_limit = hard_limit if hard_limit is not None else config.hard_limit
-
 
     def prepare_messages(
         self,
         messages: list[BaseMessage],
     ) -> list[BaseMessage]:
+        """Формирует список сообщений для передачи в LLM с учётом лимитов токенов."""
         previous_context, current_context = split_history(messages)
         previous_context, current_context = self._trim_context(previous_context, current_context)
         return previous_context + current_context
 
-    # Todo: мысли вслух
-    # Можно вынести данные блок в отдельную функцию (модуль)
     def _trim_context(
             self,
-            previous_context,
-            current_context,
-    ):
+            previous_context: list[BaseMessage],
+            current_context: list[BaseMessage]
+    ) -> tuple[list[BaseMessage], list[BaseMessage]]:
         previous_context_token_count = self.token_counter(previous_context)
         current_context_token_count = self.token_counter(current_context)
         total_token_count = previous_context_token_count + current_context_token_count
@@ -71,3 +71,16 @@ class ContextWindowManager:
                 f"{current_context_token_count} > {self.hard_limit}"
             )
 
+# Пример
+# if __name__ == "__main__":
+#     from functools import partial
+#     from simple_agent.config.context_config import build_context_config
+#     from langchain_core.messages.utils import count_tokens_approximately
+#
+#     token_counter = partial(count_tokens_approximately, chars_per_token=3)
+#
+#     cwm = ContextWindowManager(
+#         build_context_config(),
+#         token_counter
+#     )
+#     context = cwm.prepare_messages(messages=[])
