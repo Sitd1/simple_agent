@@ -10,6 +10,7 @@ class ContextConfig(ConfigBase):
 
     soft_limit: int = 8_000
     hard_limit: int = 16_000
+    chars_per_token: float = 3.0
 
 
 @lru_cache()
