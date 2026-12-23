@@ -31,4 +31,6 @@ def split_history(
 
     # в диалоге нет HumanMessage
     else:
-        return [], messages
+        previous_context = []
+        current_context = messages
+        return previous_context, current_context
