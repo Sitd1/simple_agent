@@ -29,6 +29,7 @@ class ContextWindowManager:
         messages: list[BaseMessage],
     ) -> list[BaseMessage]:
         previous_context, current_context = split_history(messages)
+        previous_context, current_context = self._trim_context(previous_context, current_context)
         return previous_context + current_context
 
     # Todo: мысли вслух
